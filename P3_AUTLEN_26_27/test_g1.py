@@ -25,6 +25,19 @@ class TestG1(unittest.TestCase):
         self.assertIs(parser.parse('abaaabbccc'), False)
         self.assertIs(parser.parse('c'), True)
 
+    def test_boundary_counts_and_whitespace(self):
+        """Comprueba casos límite con k = n + 1, k > n + 1 y manejo de espacios/tabuladores."""
+        for text in ['\t  c \n', 'aaaabbbbccccc', 'aaabbbcccccc']:
+            with self.subTest(text=text):
+                self.assertIs(parser.parse(text), True)
+        self.assertIs(parser.parse('   \t\n'), False)
+
+    def test_imbalanced_counters_and_order_errors(self):
+        """Comprueba desequilibrios en contadores (a!=b o k==n), mayúsculas y sufijos inválidos."""
+        for text in ['aabccc', 'bccc', 'aaabbbccc', 'ABCC', 'abcca']:
+            with self.subTest(text=text):
+                self.assertIs(parser.parse(text), False)
+
 
 if __name__ == '__main__':
     unittest.main()
