@@ -1,4 +1,4 @@
-# Chuleta Práctica de Examen — Práctica 3 (AUTLEN)
+Práctica 3 (AUTLEN)
 
 ## 1. Protocolo en el Laboratorio (Primeros 3 minutos)
 
