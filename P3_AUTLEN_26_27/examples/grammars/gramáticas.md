@@ -728,3 +728,122 @@ parser = Parser(sys.modules[__name__], new_lexer, 'object')  # o 'array'
   ```
 * **¿Por qué falla `outside_subset.json` si es JSON estándar válido?**
   * Porque contiene una secuencia de escape (como `\uXXXX`) que está deliberadamente excluida del subconjunto de JSON definido en el enunciado de la práctica y en `src/json_lexer.py` (por lo que el lexer la rechaza con `SyntaxError`).
+ 
+  # Guía Rápida: FIRST, FOLLOW y Tabla LL(1) (Explicado fácil)
+
+Esta guía resume de forma directa cómo sacar a mano (y cómo funciona en tu código) los conjuntos `FIRST`, `FOLLOW` y la **tabla LL(1)** para no fallar ni una en el examen.
+
+---
+
+## 1. Conjunto `FIRST` (Primero) — "¿Con qué letra puede empezar esto?"
+
+Imagina que tienes una regla o un trozo de regla (por ejemplo `AB` o `aSb`). El conjunto **`FIRST`** te responde a una pregunta muy simple: **si desarrollo esto hasta dejar solo letras finales (terminales), ¿cuál puede ser la primera letra que salga?**
+
+* Si además se puede borrar todo y quedarse en nada (palabra vacía $\varepsilon$, o `""` en Python), entonces metemos **`ε`** en el conjunto.
+
+### Cómo sacarlo paso a paso:
+1. **Si es un terminal** (ej. `'a'`, `'+'`, `'('`):
+   * Su `FIRST` es él mismo: `FIRST('a') = {'a'}`.
+2. **Si es vacío (`ε` / `""`):**
+   * `FIRST(ε) = {ε}`.
+3. **Si es un no terminal** (ej. `A`):
+   * Miras todas sus reglas (`A -> ...`).
+   * Si tiene `A -> ` (vacía), metes `ε`.
+   * Si tiene `A -> X Y Z`:
+     * Metes todo lo que tenga `FIRST(X)` **menos `ε`**.
+     * **¿`X` se puede hacer vacío (`ε ∈ FIRST(X)`)?** Entonces `X` puede desaparecer, así que miras también `FIRST(Y)` (sin `ε`).
+     * Si **todos** (`X`, `Y` y `Z`) pueden desaparecer a la vez, entonces `A` entero puede desaparecer y metes `ε` en `FIRST(A)`.
+
+*(Repites esto dando pasadas a las reglas hasta que ya no añadas nada nuevo).*
+
+---
+
+## 2. Conjunto `FOLLOW` (Siguiente) — "¿Qué letra puede venir justo después?"
+
+Aquí solo miramos **no terminales** (`S`, `A`, `B`...). El **`FOLLOW(A)`** responde a: **en cualquier frase válida de la gramática, ¿qué terminal (o `$`) puede aparecer pegado justo a la derecha de `A`?**
+
+> **Regla de oro:** En `FOLLOW` **NUNCA** entra `ε` (`""`). Solo entran terminales y `$`.
+
+### Cómo sacarlo paso a paso:
+1. **Al símbolo inicial (axioma `S`) siempre le pones `$`:**
+   * Porque al terminar de leer la frase siempre viene el fin de entrada `$`.
+2. **Buscas dónde aparece `A` en la parte derecha de las reglas** (por ejemplo `B -> algo A resto`):
+   * **Lo que venga justo detrás (`resto`):** Todo lo de `FIRST(resto)` (quitando `ε`) va directo a `FOLLOW(A)`.
+   * **Si `A` está al final (`B -> algo A`) o si todo el `resto` puede desaparecer (`ε ∈ FIRST(resto)`):** Entonces `A` puede quedarse en el borde derecho de `B`, así que **hereda todo `FOLLOW(B)`**.
+
+*(Igual que antes: das pasadas hasta que ningún `FOLLOW` cambie).*
+
+---
+
+## 3. La Tabla `LL(1)` — El mapa de decisiones del parser
+
+La tabla `LL(1)` es simplemente una cuadrícula donde:
+* **Filas:** los no terminales (`S`, `A`, `B`...).
+* **Columnas:** los terminales + `$` (`'a'`, `'b'`, `'$'`...).
+* **Casillas:** qué regla usar cuando en la pila tenemos esa fila y en la entrada estamos leyendo esa columna.
+
+### Cómo rellenarla sin pensar:
+Vas regla por regla (`A -> α`):
+1. Calculas `FIRST(α)`.
+2. Para cada letra `a` de `FIRST(α)` (que no sea `ε`), apuntas la regla `A -> α` en la casilla **`M[A, a]`**.
+3. **Si `α` puede ser vacía (`ε ∈ FIRST(α)`):** Miras `FOLLOW(A)`, y para cada símbolo `b` que haya en `FOLLOW(A)` (incluido `$`), apuntas `A -> α` en **`M[A, b]`**.
+
+### ¿Cuándo NO es `LL(1)`?
+Cuando al rellenar la tabla **dos reglas distintas caen en la misma casilla**. El parser no sabría cuál elegir. Pasa por dos motivos:
+* **Conflicto `FIRST / FIRST`:** Dos reglas de `A` pueden empezar por la misma letra (ej. `A -> aB` y `A -> aC`).
+* **Conflicto `FIRST / FOLLOW`:** Una regla de `A` puede hacerse vacía (`ε`) y otra regla empieza por una letra que también está en `FOLLOW(A)`.
+
+*(Truco rápido: si una regla tiene recursión por la izquierda como `E -> E + T`, **nunca** es LL(1)).*
+
+---
+
+## 4. Cómo funciona `analyze` (la pila)
+
+Cuando le pasas `"ab$"` a la tabla:
+1. Metes en la pila `['$', S]` (con `S` arriba del todo).
+2. Miras qué hay arriba de la pila (`top`) y qué letra toca leer (`lookahead`):
+   * Si son dos letras iguales (ej. `'a'` y `'a'`), las tachas y avanzas.
+   * Si arriba hay un no terminal `A`, miras en la tabla `M[A, lookahead]`:
+     * Si la casilla está vacía $\to$ **`SyntaxError`**.
+     * Si pone `A -> X Y Z`, quitas `A` y metes `Z`, luego `Y` y luego `X` (**al revés**, para que `X` quede arriba y sea lo primero que se procese).
+     * Si pone `A -> ε`, simplemente quitas `A` de la pila.
+3. Si llegas a `'$'` en la pila y `'$'` en la entrada a la vez $\to$ **¡Aceptada!**
+
+---
+
+## 5. Ejemplo rápido paso a paso
+
+Imagina esta gramática:
+```text
+S -> A B
+A -> a
+A -> 
+B -> b
+B -> 
+```
+
+1. **Sacamos `FIRST`:**
+   * `FIRST(A) = {'a', ε}`
+   * `FIRST(B) = {'b', ε}`
+   * `FIRST(S)`: empieza por `A` (metemos `'a'`), como `A` puede ser vacío seguimos a `B` (metemos `'b'`), y como `B` también puede ser vacío metemos `ε`.
+     $\to$ **`FIRST(S) = {'a', 'b', ε}`**.
+
+2. **Sacamos `FOLLOW`:**
+   * `FOLLOW(S) = {'$'}` (es el axioma).
+   * `FOLLOW(B)`: en `S -> A B` está al final $\to$ hereda `FOLLOW(S)` = **`{'$'}`**.
+   * `FOLLOW(A)`: en `S -> A B` tiene detrás a `B` $\to$ coge `'b'` de `FIRST(B)`, y como `B` puede desaparecer, también hereda `FOLLOW(S)` = **`{'b', '$'}`**.
+
+3. **Rellenamos la tabla:**
+   * Regla `S -> AB`: como `FIRST(AB) = {'a', 'b', ε}`, va a `M[S, 'a']`, `M[S, 'b']` y (por el `ε` + `FOLLOW(S)`) a `M[S, '$']`.
+   * Regla `A -> a`: va a `M[A, 'a']`.
+   * Regla `A -> ε`: como es vacía, va a todo `FOLLOW(A)` $\to$ `M[A, 'b']` y `M[A, '$']`.
+   * Regla `B -> b`: va a `M[B, 'b']`.
+   * Regla `B -> ε`: como es vacía, va a todo `FOLLOW(B)` $\to$ `M[B, '$']`.
+
+| | `'a'` | `'b'` | `'$'` |
+| :--- | :--- | :--- | :--- |
+| **`S`** | `S -> AB` | `S -> AB` | `S -> AB` |
+| **`A`** | `A -> a` | `A -> ε` | `A -> ε` |
+| **`B`** | — | `B -> b` | `B -> ε` |
+
+Como ninguna casilla tiene dos reglas juntas, **¡es LL(1)!**
